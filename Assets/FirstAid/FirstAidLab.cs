@@ -47,6 +47,105 @@ public class FirstAidLab : MonoBehaviour
         => Shape(n,new Vector3(x,y,z),new Vector3(w,h,d),c);
     GameObject Oval(string n,float x,float y,float z,float w,float h,float d,string c)
         => Shape(n,new Vector3(x,y,z),new Vector3(w,h,d),c,PrimitiveType.Sphere);
+    FirstAidPreferences prefs;
+    FirstAidSounds sounds;
+    Light daylight;
+    bool settings,confirmErase;
+    int tab,row;
+    int previousQuality;
+    Rect SettingsButton=>new Rect(194,482,286,54);
+    Rect OptionTab(int i)=>new Rect(195+i*225,186,217,46);
+    Rect Arrow(int i,int dir)=>new Rect(dir<0?667:1030,245+i*46,48,38);
+    Rect DefaultButton=>new Rect(194,555,428,51);
+    Rect ReturnButton=>new Rect(636,555,450,51);
+    Rect EraseButton=>new Rect(666,383,412,38);
+    void ApplyPreferences(bool display)
+    {
+        assist=prefs.Values[3][0]==1;
+        var g=prefs.Values[2];
+        if(QualitySettings.GetQualityLevel()!=g[2]) QualitySettings.SetQualityLevel(g[2],true);
+        daylight.shadows=g[3]==1?LightShadows.Soft:LightShadows.None;
+        if(!Application.isEditor && display && !xr)
+            Screen.SetResolution(FirstAidPreferences.Width[g[0]],FirstAidPreferences.Height[g[0]],g[1]==1?FullScreenMode.FullScreenWindow:FullScreenMode.Windowed);
+        sounds.Apply(prefs);
+    }
+    void DrawSettings()
+    {
+        for(int i=0;i<4;i++)ButtonFace(OptionTab(i),FirstAidPreferences.Tabs[i],tab==i);
+        var names=FirstAidPreferences.Rows[tab];
+        for(int i=0;i<names.Length;i++)
+        {
+            float y=245+i*46;
+            Tile(194,y,884,38,i==row?"245064":"183548");
+            Label(207,y,444,38,(xr && tab==1 && i<4?"Клавиша ПК • ":"")+names[i],18);
+            if(tab==3 && i==3)
+            {
+                ButtonFace(EraseButton,confirmErase?"Подтвердить удаление":"Сбросить рекорды");
+                continue;
+            }
+            ButtonFace(Arrow(i,-1),"−");ButtonFace(Arrow(i,1),"+");
+            Label(720,y,305,38,prefs.Describe(tab,i),18,mint,true);
+            if(tab==0){
+                Tile(501,y+16,143,6,navy);
+                Tile(501,y+16,14.3f*prefs.Values[0][i],6,mint);
+            }
+        }
+        string note=tab==0?"Проверка громкости при изменении значения":tab==1?"Выбор из свободных клавиш. Поворот рук задаёт XR Simulator.":
+            tab==2?"Экран и разрешение действуют в сборке ПК. В редакторе используй Game.":
+            confirmErase?"Повтори нажатие для удаления рекордов. Доступ к заданиям сохранится.":"Рекорды и настройки хранятся на этом компьютере.";
+        Label(194,512,892,37,note,16,grey,true);
+        ButtonFace(DefaultButton,"По умолчанию");
+        ButtonFace(ReturnButton,xr?"Сохранить и закрыть":"Сохранить и закрыть    /    F7",true);
+        Label(194,607,892,34,xr?"Для выбора нажимай курок. Привязки клавиатуры действуют в симуляторе.":"Tab   Раздел      •      Стрелки   Выбор и изменение      •      F7   Выход",15,grey,true);
+    }
+    bool Configure(Keyboard k)
+    {
+        bool click=ClickUI;
+        Vector2 p=MenuMouse();
+        bool shortcut=k!=null&&k.f7Key.wasPressedThisFrame;
+        if(!settings)
+        {
+            if(!shortcut && !(menu&&!guide&&click&&SettingsButton.Contains(p))) return false;
+            settings=true;confirmErase=false;tab=row=0;sounds.Preview(3);return true;
+        }
+        if(shortcut || (click&&ReturnButton.Contains(p)))
+        {
+            prefs.Save();ApplyPreferences(true);settings=false;sounds.Preview(3);return true;
+        }
+        if(click && DefaultButton.Contains(p))
+        {
+            sounds.EndPreview();prefs.Load(true);ApplyPreferences(false);confirmErase=false;sounds.Preview(3);return true;
+        }
+        if(k!=null&&k.tabKey.wasPressedThisFrame){tab=(tab+1)%4;row=0;confirmErase=false;}
+        for(int j=0;j<4;j++) if(click&&OptionTab(j).Contains(p)){tab=j;row=0;confirmErase=false;}
+        int count=FirstAidPreferences.Rows[tab].Length;
+        if(k!=null&&k.upArrowKey.wasPressedThisFrame){row=(row+count-1)%count;confirmErase=false;}
+        if(k!=null&&k.downArrowKey.wasPressedThisFrame){row=(row+1)%count;confirmErase=false;}
+        if(tab==3 && ((click && EraseButton.Contains(p)) || (row==3 && k!=null && k.enterKey.wasPressedThisFrame)))
+        {
+            row=3;
+            if(confirmErase){
+                for(int i=0;i<3;i++)PlayerPrefs.DeleteKey("FirstAid.v3.Best."+i);
+                PlayerPrefs.Save();
+            }
+            confirmErase=!confirmErase;
+            return true;
+        }
+        int dir=k!=null&&k.leftArrowKey.wasPressedThisFrame?-1:k!=null&&k.rightArrowKey.wasPressedThisFrame?1:0;
+        for(int i=0;i<count;i++)
+        {
+            if(click && Arrow(i,-1).Contains(p)){row=i;dir=-1;}
+            if(click && Arrow(i,1).Contains(p)){row=i;dir=1;}
+        }
+        if(dir!=0 && !(tab==3 && row==3))
+        {
+            confirmErase=false;
+            prefs.Change(tab,row,dir);
+            ApplyPreferences(false);
+            if(tab==0)sounds.Preview(row);
+        }
+        return true;
+    }
     void Start()
     {
         xr=eye!=null;
@@ -66,6 +165,11 @@ public class FirstAidLab : MonoBehaviour
         sun.transform.rotation=Quaternion.Euler(54,-30,0);
         sun.intensity=1.08f;
         sun.shadows=LightShadows.Soft;
+        daylight=sun;
+        previousQuality=QualitySettings.GetQualityLevel();
+        prefs=new FirstAidPreferences(QualitySettings.names,previousQuality);
+        sounds=new FirstAidSounds(gameObject,prefs);
+        ApplyPreferences(true);
         Room();
         Patient();
         Detail();
@@ -79,7 +183,12 @@ public class FirstAidLab : MonoBehaviour
         number.fontSize=56;
         number.characterSize=.008f;
         number.text="112";
-        if(xr) Markers();
+        if(xr)
+        {
+            Markers();InitVR();
+            if(headsetScene && !eye.stereoEnabled)
+                Debug.LogWarning("Нет активного XR-дисплея. Проверь OpenXR и профиль устройства или выбери 2 - XR Simulator.");
+        }
         Next(0);
         menu=true;
         started=false;
@@ -261,7 +370,7 @@ public class FirstAidLab : MonoBehaviour
         for(int j=0;j<80;j++)
         {
             float t=Mathf.Repeat(j/40f+Time.time*.85f,1);
-            float y=round.Scenario==2?0:.092f*Mathf.Max(0,1-Mathf.Abs(t-.42f)*19)-.049f*Mathf.Max(0,1-Mathf.Abs(t-.5f)*18)+.017f*Mathf.Max(0,1-Mathf.Abs(t-.72f)*7);
+            float y=round.Scenario==2 && !(DemoResult && DemoTime>=0)?0:.092f*Mathf.Max(0,1-Mathf.Abs(t-.42f)*19)-.049f*Mathf.Max(0,1-Mathf.Abs(t-.5f)*18)+.017f*Mathf.Max(0,1-Mathf.Abs(t-.72f)*7);
             trace.SetPosition(j,new Vector3(-1.5f+j*.006f,1.314f+y,.421f));
         }
     }
@@ -276,6 +385,7 @@ public class FirstAidLab : MonoBehaviour
     static readonly string[] chapters={"Управление","Начало","Травмы","СЛР • 30 к 2","Ритм и вдохи","Баллы и повтор"};
     string[] GuideLines()
     {
+        if(xr)return VRGuide();
         switch(guidePage)
         {
             case 0: return xr ? new[]{
@@ -321,16 +431,59 @@ public class FirstAidLab : MonoBehaviour
                 "M    Меню     •     F4    Справка     •     F6    Подсказки"};
         }
     }
+    string[] VRGuide()
+    {
+        switch(guidePage)
+        {
+            case 0:return new[]{
+                "Меню • наведи луч любой руки на кнопку и нажми курок.",
+                "A или X — пауза. B или Y — открыть или закрыть обучение.",
+                "Для смены руки нажми её курок, направив в свободное место.",
+                "Белые метки — зоны. Бирюзовая — подсказка. Жёлтая — цель.",
+                headsetScene?"Можно открыть паузу кнопкой «Меню» на табло.":"Симулятор: ] или [ — рука, T — курок, G — захват, 1 — меню."};
+            case 1:return new[]{
+                "Условия упражнения: место безопасно, перчатки надеты.",
+                "Посмотри на туловище и нажми курок для осмотра.",
+                "Приблизь голову для оценки дыхания или выбери зону лучом.",
+                "Для учебного вызова наведи луч на телефон и нажми курок.",
+                "Действия упрощены. Устройство не совершает звонков."};
+            case 2:return new[]{
+                "Кровотечение: осмотр → прижать рану → 112 → бинт → рука.",
+                "Перелом: осмотр → 112 → нога → шина → нога. Нужен перенос.",
+                "Направь луч на предмет или коснись его и зажми Grip.",
+                "Удерживая Grip, поднеси предмет к травме или наведи луч",
+                "той же руки и нажми курок. Отпусти Grip для возврата."};
+            case 3:return new[]{
+                "Нет реакции. Открой дыхательные пути и оцени дыхание до 10 с.",
+                "Нет нормального дыхания → 112 → попроси принести АНД → СЛР.",
+                "30 нажатий: касайся груди, каждый раз отводя руку.",
+                "2 вдоха: два отдельных нажатия курка с лучом у лица.",
+                "Цель 100–120/мин, вдох около 1 с, пауза на оба вдоха до 10 с."};
+            case 4:return new[]{
+                "Метроном задаёт 110 ударов в минуту. Его громкость настраивается.",
+                "Два цикла ограничивают только игровое упражнение.",
+                "В реальности следуй указаниям диспетчера и АНД.",
+                "Глубина нажатий и качество вдохов не измеряются.",
+                "Альтернатива касанию груди — курок при наведении на грудь."};
+            default:return new[]{
+                "Этап +10, неверный выбор −5. Случайные касания без штрафа.",
+                "За цикл −5 при менее 15 из 29 интервалов в нужном темпе",
+                "или при паузе дольше 10 с. Оценка условная.",
+                "После завершения выбери повтор, следующий сценарий или меню.",
+                "Включить подсказки для всех заданий можно в меню."};
+        }
+    }
     Vector2 MenuMouse()
     {
+        if(xr)return world.Pointer;
         var m=Mouse.current;
         if(m==null) return new Vector2(-1,-1);
         Vector2 p=m.position.ReadValue();
         return new Vector2(640+(p.x-Screen.width*.5f)/Scale,360+(Screen.height*.5f-p.y)/Scale);
     }
     Rect Card(int i)=>new Rect(194,242+i*75,892,65);
-    Rect GuideButton=>new Rect(194,482,430,54);
-    Rect AssistButton=>new Rect(636,482,450,54);
+    Rect GuideButton=>new Rect(490,482,278,54);
+    Rect AssistButton=>new Rect(778,482,308,54);
     Rect CloseButton=>new Rect(194,554,892,55);
     Rect BackPage=>new Rect(194,502,422,56);
     Rect NextPage=>new Rect(634,502,452,56);
@@ -343,21 +496,22 @@ public class FirstAidLab : MonoBehaviour
     void DrawMenu()
     {
         float w=Screen.width/Scale,h=Screen.height/Scale;
-        Tile(640-w/2,360-h/2,w,h,"071F32AB");
+        if(!xr)Tile(640-w/2,360-h/2,w,h,"071F32AB");
         Tile(162,77,956,569,"102738");
         Tile(162,77,956,6,mint);
         Tile(198,126,40,12,mint); Tile(212,112,12,40,mint);
         Label(252,103,450,54,"FIRST AID  /  VR",33);
-        Label(805,113,282,30,xr?"XR SIMULATOR    /    0.3":"DESKTOP    /    0.3",18,mint,true);
+        Label(805,113,282,30,xr?(headsetScene?"VR    /    0.5.3":"XR SIMULATOR    /    0.5.3"):"DESKTOP    /    0.5.3",18,mint,true);
         Tile(194,171,892,2,blue);
+        if(settings){DrawSettings();return;}
         if(guide)
         {
             Label(194,185,886,47,"0"+(guidePage+1)+"   /   "+chapters[guidePage],26,mint);
             var lines=GuideLines();
-            for(int i=0;i<lines.Length;i++) Label(194,241+47*i,899,43,lines[i],19);
+            for(int i=0;i<lines.Length;i++) Label(194,241+47*i,899,43,lines[i].Replace("F8", "@0").Replace("F9","@1").Replace("F10","@2").Replace("без пробела","без клавиши").Replace("пробел","Пробел").Replace("Пробел",prefs.KeyName(3)).Replace("@0",prefs.KeyName(0)).Replace("@1",prefs.KeyName(1)).Replace("@2",prefs.KeyName(2)),18);
             ButtonFace(BackPage,guidePage==0?"Вернуться":"Назад");
-            ButtonFace(NextPage,guidePage==chapters.Length-1?"Готово":"Дальше    /    Enter",true);
-            Label(194,571,892,47,"F4    Закрыть инструкцию     •     Страница "+(guidePage+1)+" из "+chapters.Length,17,grey,true);
+            ButtonFace(NextPage,guidePage==chapters.Length-1?"Готово":xr?"Дальше":"Дальше    /    Enter",true);
+            Label(194,571,892,47,(xr?"B / Y    Закрыть     •     Страница ":"F4    Закрыть инструкцию     •     Страница ")+(guidePage+1)+" из "+chapters.Length,17,grey,true);
             return;
         }
         Label(194,184,892,46,"Выбери сценарий",25);
@@ -368,34 +522,35 @@ public class FirstAidLab : MonoBehaviour
             string ink=open?white:grey;
             Tile(r.x,r.y,r.width,r.height,hot?blue:"1C3B50");
             Tile(r.x,r.y,5,r.height,open?mint:grey);
-            Label(214,r.y,65,65,"F"+(i+1),20,open?mint:grey);
+            Label(214,r.y,65,65,(xr?"0":"F")+(i+1),20,open?mint:grey);
             Label(284,r.y,350,65,TrainingRound.Names[i],22,ink);
             Label(645,r.y,235,65,assist||i==0?"С подсказками":i==1?"После ошибки":"Без подсказок",16,ink);
             Label(878,r.y,192,65,open?"Рекорд  "+PlayerPrefs.GetInt("FirstAid.v3.Best."+i)+" / 40":"Закрыто",17,ink,true);
         }
-        ButtonFace(GuideButton,"F4    Пошаговое обучение");
-        ButtonFace(AssistButton,"F6    Подсказки везде   /   "+(assist?"Вкл":"Выкл"));
-        ButtonFace(CloseButton,started?"Продолжить    /    Enter":"Начать первый сценарий    /    Enter",true);
-        Label(194,612,892,30,"Учебный прототип. Игровые действия упрощены.",15,grey,true);
+        ButtonFace(SettingsButton,xr?"Настройки":"F7    Настройки");
+        ButtonFace(GuideButton,xr?"Обучение":"F4    Обучение");
+        ButtonFace(AssistButton,(xr?"Подсказки   /   ":"F6   Подсказки   /   ")+(assist?"Вкл":"Выкл"));
+        ButtonFace(CloseButton,xr?(started?"Продолжить":"Начать первый сценарий"):started?"Продолжить    /    Enter":"Начать первый сценарий    /    Enter",true);
+        Label(194,612,892,30,xr?"Наведи любой луч и нажми курок    •    A / X   Меню    •    B / Y   Обучение":"Учебный прототип. Игровые действия упрощены.",15,grey,true);
     }
     bool started;
     bool Overlay(Keyboard kb)
     {
         bool enter=kb!=null && kb.enterKey.wasPressedThisFrame;
         if(kb!=null && kb.f4Key.wasPressedThisFrame){ guide=!guide; guidePage=0; return true; }
-        if(kb!=null && kb.mKey.wasPressedThisFrame)
+        if(!xr && kb!=null && kb.mKey.wasPressedThisFrame)
         {
             menu=!menu; guide=false; started=true; return true;
         }
         var p=MenuMouse();
-        bool click=Mouse.current!=null && Mouse.current.leftButton.wasPressedThisFrame;
+        bool click=ClickUI;
         if(guide)
         {
             if(enter || (click && NextPage.Contains(p))) { if(++guidePage>=chapters.Length){guide=false;guidePage=0;} }
             else if(click && BackPage.Contains(p)){if(guidePage==0) guide=false; else guidePage--;}
             return true;
         }
-        if((kb!=null && kb.f6Key.wasPressedThisFrame)||(menu&&click&&AssistButton.Contains(p))) assist=!assist;
+        if((kb!=null && kb.f6Key.wasPressedThisFrame)||(menu&&click&&AssistButton.Contains(p))) {assist=!assist;prefs.Values[3][0]=assist?1:0;prefs.Save();}
         if(menu && click && GuideButton.Contains(p)){guide=true; guidePage=0; return true;}
         for(int i=0;i<3;i++)
         {
@@ -425,6 +580,9 @@ public class FirstAidLab : MonoBehaviour
         started=true;
         menu=guide=false;
         readyForTouch=false;
+        carrying=-1;noticeEnd=0;
+        resultTime=0;
+        sounds.Reset();
         clock=cycleStart=lastCompression=0;
         dip=0;
         errorUntil=0;
@@ -442,6 +600,7 @@ public class FirstAidLab : MonoBehaviour
     }
     void ResetTools()
     {
+        band.transform.rotation=splint.transform.rotation=Quaternion.identity;
         band.transform.position=points[3];
         splint.transform.position=new Vector3(0,.86f,-.59f);
     }
@@ -455,6 +614,7 @@ public class FirstAidLab : MonoBehaviour
         bool wasCpr=round.Cpr;
         int cycle=round.Completed;
         round.Act((T)id,clock);
+        sounds.Action(id,round);
         if(round.Cpr && (!wasCpr || round.Completed!=cycle)) cycleStart=clock+(wasCpr?1:0);
         if(id==8 && round.Presses>previous){lastCompression=clock;dip=.068f;}
         if(round.LastError) errorUntil=Time.time+2.5f;
@@ -485,30 +645,57 @@ public class FirstAidLab : MonoBehaviour
         if(i==6) p.y+=36*Scale;
         return new Vector2(p.x,Screen.height-p.y);
     }
-    float Scale => Mathf.Min(Screen.width/1280f,Screen.height/720f);
+    float Scale => Mathf.Min(Screen.width/1280f,Screen.height/720f)*(prefs==null?1:.8f+prefs.Values[3][2]*.1f);
     int hover=-1;
     int contact=-1;
     float dwell;
     bool latched;
+    // A separate example on the results screen, independent of the CPR score.
+    float resultTime;
+    bool DemoResult => round.Done && round.Scenario==2;
+    float DemoTime => resultTime-1f;
+    string DemoLabel => DemoTime<0?"Завершение упражнения":
+        DemoTime<2*FirstAidSounds.Period?"Пример: дыхание восстановилось":"Пример восстановления завершён";
+    void PlayResult()
+    {
+        resultTime+=Time.deltaTime;
+        float t=DemoTime;
+        sounds.Demo(t);
+        float lift=t<0?.048f*Mathf.Sin(Mathf.PI*resultTime):
+            t<2*FirstAidSounds.Period?.026f*(1-Mathf.Cos(t*2*Mathf.PI/FirstAidSounds.Period)):0f;
+        chest.localScale=new Vector3(.601f,.265f+lift,.43f);
+        if(xr)
+        {
+            panel.text=DemoLabel;
+            tickLight.sharedMaterial=Glow(blue);
+        }
+    }
     void Update()
     {
         var kb=Keyboard.current;
         Monitor();
-        if(Overlay(kb))
+        bool inSettings=settings;
+        bool blocked=xr ? VRNavigation(kb) : (Configure(kb) || Overlay(kb));
+        if(inSettings && !settings)sounds.EndPreview();
+        bool demo=DemoResult && !settings && !guide && !menu;
+        if(demo)PlayResult();
+        if(blocked)
         {
+            if(!demo)sounds.PauseBreath();
             if(xr) HideMarkers();
             return;
         }
         clock+=Time.deltaTime;
+        if(!demo)sounds.Update(round,clock,cycleStart,Inflating,xr?Vector3.Distance(eye.transform.position,points[2]):.68f);
         dip=Mathf.MoveTowards(dip,0,.26f*Time.deltaTime);
         float lift=Inflating?.048f*Mathf.Sin(Mathf.PI*(clock-round.LastBreath)):0;
         if(kb!=null && !round.Done)
         {
-            if(kb.f8Key.wasPressedThisFrame){Choose(9);return;}
-            if(round.Cpr && kb.f9Key.wasPressedThisFrame){Choose(8);return;}
-            if(round.Cpr && kb.f10Key.wasPressedThisFrame){Choose(2);return;}
+            if(prefs.Press(kb,0)){Choose(9);return;}
+            if(round.Cpr && prefs.Press(kb,1)){Choose(8);return;}
+            if(round.Cpr && prefs.Press(kb,2)){Choose(2);return;}
         }
-        chest.localScale=new Vector3(.601f,.265f+(round.Scenario==2?0:.012f*Mathf.Sin(Time.time*2))-dip+lift,.43f);
+        if(!demo)chest.localScale=new Vector3(.601f,.265f+(round.Scenario==2?0:.012f*Mathf.Sin(clock*2*Mathf.PI/FirstAidSounds.Period-.95f))-dip+lift,.43f);
         if(xr) { Track(); return; }
         eye.fieldOfView=Mathf.Max(47,2*Mathf.Rad2Deg*Mathf.Atan(.66f/eye.aspect));
         hover=-1;
@@ -569,21 +756,16 @@ public class FirstAidLab : MonoBehaviour
     Vector3 Marker(int i) => points[i]+Vector3.up*(i==3?.09f:i==2?.045f:.062f);
     int Aim()
     {
-        Transform pointer=right ? right : eye.transform;
-        int id=-1;
-        float angle=10f;
-        for(int i=0;i<points.Length;i++)
-        {
-            if(round.Holding && i>=3 && i<=5) continue;
-            float a=Vector3.Angle(pointer.forward,Marker(i)-pointer.position);
-            if(a<angle) { angle=a; id=i; }
-        }
-        if(round.Step==0)
-            id=(id==0 || Vector3.Angle(eye.transform.forward,points[0]-eye.transform.position)<40f)?0:-1;
+        Transform pointer=pads[activeHand].Hand;
+        if(!pointer)pointer=eye.transform;
+        pointerPause=PauseHit(pointer);
+        int id=pointerPause?-1:RayTarget(pointer);
+        if(round.Step==0 && !pointerPause && Vector3.Angle(eye.transform.forward,points[0]-eye.transform.position)<40f)id=0;
+        pausePlate.GetComponent<Renderer>().sharedMaterial=Glow(pointerPause?"C06B16":blue);
         for(int i=0;i<points.Length;i++)
         {
             var dot=dots[i];
-            bool show=!(round.Holding && i>=3 && i<=5);
+            bool show=prefs.Values[3][1]==1 && !(round.Holding && i>=3 && i<=5);
             dot.gameObject.SetActive(show);
             if(!show) continue;
             bool next=Guided && (int)round.Expected==i;
@@ -592,73 +774,251 @@ public class FirstAidLab : MonoBehaviour
             dot.GetComponent<Renderer>().sharedMaterial=Glow(id==i?"FFC15D":next?mint:"D1E6FF");
         }
         Vector3 start=pointer.position;
-        Vector3 delta=id<0?pointer.forward*1.3f:Marker(id)-start;
-        laser.gameObject.SetActive(delta.sqrMagnitude>.0001f);
+        Vector3 delta=pointerPause?pausePoint-start:id<0?pointer.forward*1.3f:Marker(id)-start;
+        laser.gameObject.SetActive(prefs.Values[1][5]==1 && delta.sqrMagnitude>.0001f);
         if(laser.gameObject.activeSelf)
         {
             laser.position=start+delta*.5f;
             laser.rotation=Quaternion.LookRotation(delta);
             laser.localScale=new Vector3(.003f,.003f,delta.magnitude);
-            beam.sharedMaterial=Glow(id<0?"86BCDE":"FFC15D");
+            beam.sharedMaterial=Glow(id<0&&!pointerPause?"86BCDE":"FFC15D");
         }
         return id;
     }
     bool readyForTouch;
     float errorUntil;
-    void Track()
+    public bool headsetScene;
+    AidWorldMenu world;
+    AidController[] pads;
+    int activeHand=1;
+    int carrying=-1;
+    float lastPauseTime=-10;
+    int settle=4;
+    float noticeEnd;
+    string notice="";
+    Transform pausePlate;
+    Renderer tickLight;
+    TextMesh pauseLabel;
+    readonly Vector3 pausePoint=new Vector3(-.69f,1.485f,.774f);
+    bool pointerPause;
+    bool ClickUI=>xr?world.Click:Mouse.current!=null&&Mouse.current.leftButton.wasPressedThisFrame;
+    void InitVR()
     {
-        if(round.Done)
+        pads=new[]{new AidController(left,true),new AidController(right,false)};
+        world=new AidWorldMenu(transform,Glow);
+        tickLight=Box("Tempo",.751f,1.36f,.776f,.023f,.29f,.01f,blue).GetComponent<Renderer>();
+        pausePlate=Box("Pause",pausePoint.x,pausePoint.y,pausePoint.z,.244f,.107f,.014f,blue).transform;
+        pauseLabel=new GameObject("Pause label").AddComponent<TextMesh>();
+        pauseLabel.transform.SetParent(transform,false);
+        pauseLabel.transform.position=pausePoint-Vector3.forward*.012f;
+        pauseLabel.anchor=TextAnchor.MiddleCenter;
+        pauseLabel.fontSize=56;pauseLabel.characterSize=.0054f;
+        pauseLabel.text="II  МЕНЮ";
+        panel.transform.position+=Vector3.right*.092f;
+        panel.characterSize=.0061f;
+        if(!left || !right)Debug.LogWarning("First Aid: проверь привязки Left и Right в TrainingXR.");
+    }
+    void Notice(string value){notice=value;noticeEnd=clock+1.6f;}
+    void PauseVR()
+    {
+        if(settings){prefs.Save();ApplyPreferences(false);settings=false;}
+        else if(guide)guide=false;
+        else if(menu && started)menu=false;
+        else {menu=true;world.Place(eye.transform);}
+        sounds.Preview(3);
+    }
+    void ResultUI()
+    {
+        Tile(162,77,956,569,"102738");Tile(162,77,956,6,mint);
+        Label(194,109,892,46,TrainingRound.Names[round.Scenario]+"    /    Итог",28,mint,true);
+        Label(194,158,892,67,round.Score+" из 40     •     Ошибок: "+round.Errors.Count,35,white,true);
+        Label(194,233,892,39,round.Scenario==2?round.Rhythm:"Рекорд   "+PlayerPrefs.GetInt(Key)+" / 40",21,grey,true);
+        if(round.Errors.Count==0) Label(194,315,892,43,"Без ошибок",23,mint,true);
+        else for(int i=0;i<Mathf.Min(4,round.Errors.Count);i++)
+            Label(194,282+40*i,892,39,round.Errors[round.Errors.Count-1-i],19,white,true);
+        if(DemoResult)Label(194,445,892,31,DemoLabel,20,mint,true);
+        ButtonFace(GuideButton,"Повтор");
+        ButtonFace(SettingsButton,"Меню");
+        ButtonFace(AssistButton,"Настройки");
+        ButtonFace(CloseButton,round.Scenario==2?"К первому сценарию":"Дальше",true);
+        Label(194,609,892,30,"Наведи луч и нажми курок",16,grey,true);
+    }
+    bool VRNavigation(Keyboard kb)
+    {
+        foreach(var p in pads)p.Read();
+        for(int i=0;i<2;i++)if(pads[i].Click||pads[i].Grab)activeHand=i;
+        bool pause=pads[0].Pause||pads[1].Pause||(kb!=null&&kb.mKey.wasPressedThisFrame);
+        bool help=pads[0].Help||pads[1].Help;
+        bool hadPanel=settings||menu||guide||round.Done;
+        bool consumed=false;
+        if(pause && Time.unscaledTime-lastPauseTime>.23f){PauseVR();consumed=true;lastPauseTime=Time.unscaledTime;}
+        else if(help && !settings){guide=!guide;guidePage=0;consumed=true;}
+
+        if(settings||menu||guide||round.Done)
+        {
+            if(settle>0){world.Place(eye.transform);settle--;}
+            world.Begin(eye.transform,pads,.8f+prefs.Values[3][2]*.1f,activeHand);
+        }
+        if(!consumed)
+        {
+            // Simulator arrows and Tab move the XR rig, so never reuse them in VR settings.
+            if(settings && kb!=null && kb.f7Key.wasPressedThisFrame)
+            {prefs.Save();ApplyPreferences(false);settings=false;consumed=true;}
+            else if(Configure(settings?null:kb))consumed=true;
+            else if(round.Done && !guide && !menu && world.Click)
+            {
+                var p=world.Pointer;
+                if(SettingsButton.Contains(p))menu=true;
+                else if(GuideButton.Contains(p))Next(round.Scenario);
+                else if(AssistButton.Contains(p)){settings=true;tab=row=0;confirmErase=false;}
+                else if(CloseButton.Contains(p))Next((round.Scenario+1)%3);
+                consumed=true;
+            }
+            else consumed=Overlay(kb);
+        }
+        if(settings||menu||guide||round.Done)
         {
             HideMarkers();
-            string last=round.Errors.Count==0?(round.Scenario==2?round.Rhythm:"Без ошибок"):"Последняя ошибка: "+round.Errors[round.Errors.Count-1];
-            panel.text=TrainingRound.Names[round.Scenario]+"   /   "+round.Score+" из 40\nЗавершено   •   Ошибок: "+round.Errors.Count+
-                "\n"+last+"\nEnter   Дальше     F5   Повтор     M   Меню";
-            return;
+            pausePlate.gameObject.SetActive(false);pauseLabel.gameObject.SetActive(false);
+            if(!world.Visible)world.Begin(eye.transform,pads,.8f+prefs.Values[3][2]*.1f,activeHand);
+            if(menu||guide||settings)DrawMenu();else ResultUI();
+            world.End();
+            return true;
         }
-        int aim=Aim();
-        bool inspect=round.Step==0;
-        string action=inspect?(aim==0?"Пробел   /   Осмотреть":"Посмотри на туловище"):
-            round.Cpr?round.Progress:Guided?(round.Step==1 && round.Scenario==0?"Прижми рану на руке":instructions[(int)round.Expected]):"Выбери действие";
-        string info=round.LastError && Time.time<errorUntil?"Ошибка: "+round.Errors[round.Errors.Count-1]:
-            aim>=0 && !inspect?"Пробел   /   "+round.Label((T)aim):"Ошибки   "+round.Errors.Count+"     •     F4   Гайд";
-        panel.text=TrainingRound.Names[round.Scenario]+"   /   "+round.Score+" из 40\n"+action+"\n"+round.Message+"\n"+info;
-        if(carrier) (round.Scenario==0?band:splint).transform.position=carrier.position+Vector3.up*.053f;
-        if(aim>=0 && Keyboard.current!=null && Keyboard.current.spaceKey.wasPressedThisFrame)
+        if(world.Visible)world.Hide();
+        pausePlate.gameObject.SetActive(true);pauseLabel.gameObject.SetActive(true);
+        if(hadPanel || consumed){dwell=0;contact=-1;readyForTouch=false;return true;}
+        return false;
+    }
+    int RayTarget(Transform h)
+    {
+        if(!h)return -1;
+        float limit=6f+4f*prefs.Values[1][4];
+        int hit=-1;
+        for(int i=0;i<points.Length;i++)
         {
-            Choose(aim,right);
-            latched=true;
-            readyForTouch=false;
+            if(round.Holding && i>=3 && i<=5)continue;
+            float a=Vector3.Angle(h.forward,Marker(i)-h.position);
+            if(a<limit){limit=a;hit=i;}
+        }
+        return hit;
+    }
+    bool PauseHit(Transform h)
+    {
+        if(!h||h.forward.z<.02f)return false;
+        float d=(pausePoint.z-h.position.z)/h.forward.z;
+        var offset=h.position+h.forward*d-pausePoint;
+        return d>0 && Mathf.Abs(offset.x)<.14f && Mathf.Abs(offset.y)<.075f;
+    }
+    void ReturnTool()
+    {
+        if(!round.Done && round.Holding)
+        {
+            round.ReturnTool();
+            ResetTools();
+            Notice("Предмет возвращён на лоток");
+        }
+        carrier=null;carrying=-1;
+    }
+    bool HandleGrip(int aim)
+    {
+        if(round.Done)return false;
+        if(carrying>=0 && !round.Holding)carrying=-1;
+        if(carrying>=0)
+        {
+            var pad=pads[carrying];
+            var tool=round.Scenario==0?band.transform:splint.transform;
+            if(!pad.Hand){ReturnTool();return true;}
+            tool.position=pad.Hand.position+pad.Hand.forward*.065f;
+            tool.rotation=pad.Hand.rotation;
+            float distance=Vector3.Distance(tool.position,points[(int)round.Expected]);
+            if(distance<.135f || (!pad.Held && distance<.17f))
+            {
+                Choose((int)round.Expected,pad.Hand);
+                carrying=-1;
+                return true;
+            }
+            if(!pad.Held){ReturnTool();return true;}
+            return false;
+        }
+        if(round.Holding)return false;
+        for(int n=0;n<2;n++)
+        {
+            var pad=pads[n];
+            if(!pad.Grab||!pad.Hand)continue;
+            int item=-1;
+            float nearest=.155f;
+            for(int j=3;j<=5;j++)
+            {
+                float distance=Vector3.Distance(pad.Hand.position,points[j]);
+                if(distance<nearest){nearest=distance;item=j;}
+            }
+            if(item<0 && aim>=3 && aim<=5)item=aim;
+            if(item<0){Notice("Направь луч на инструмент и зажми Grip");return true;}
+            Choose(item,pad.Hand);
+            if(round.Holding){carrying=n;Notice("Удерживай Grip и поднеси к травме");}
+            return true;
+        }
+        return false;
+    }
+    void Track()
+    {
+        if(round.Done)return;
+        bool flash=round.Cpr && !round.Ventilate && !Inflating && Mathf.Repeat((clock-cycleStart)*110f/60f,1)<.27f;
+        tickLight.sharedMaterial=Glow(flash?"FFE066":blue);
+        int aim=Aim();
+        var pad=pads[activeHand];
+        bool inspect=round.Step==0;
+        string action=inspect?"Курок • осмотреть манекен":
+            round.Cpr?round.Progress:Guided?(round.Expected==T.Call?"112 • телефон на аптечке":round.Step==1 && round.Scenario==0?"Прижми рану на руке":instructions[(int)round.Expected]):"Выбери действие";
+        if(round.Expected==T.Bandage||round.Expected==T.Splint)
+            action=Guided?"Grip • "+round.Label(round.Expected):action;
+        if(round.Ventilate)action+="   /   Курок у лица";
+        string info=pointerPause?"Курок • меню":aim>=0?
+            (aim>=3&&aim<=5?"Grip":"Курок")+"   /   "+round.Label((T)aim):
+            "A / X   Меню     •     B / Y   Обучение";
+        if(clock<noticeEnd)info=notice;
+        if(round.LastError && Time.time<errorUntil)info="Ошибка: "+round.Errors[round.Errors.Count-1];
+        string feedback=round.Ventilate?"Пауза  "+PauseTime.ToString("0.0")+" из 10 с":round.Message;
+        panel.text=TrainingRound.Names[round.Scenario]+"   /   "+round.Score+" из 40\n"+action+"\n"+feedback+"\n"+info;
+        if(pad.Click && pointerPause){PauseVR();return;}
+        if(HandleGrip(aim))return;
+        if(carrier && carrying<0) (round.Scenario==0?band:splint).transform.position=carrier.position+Vector3.up*.053f;
+        bool key=prefs.Press(Keyboard.current,3);
+        if(pad.Click||key)
+        {
+            if(aim<0){Notice("Наведи луч на метку");return;}
+            if(!key && aim>=3 && aim<=5){Notice("Возьми инструмент боковой кнопкой Grip");return;}
+            if(carrying>=0 && activeHand!=carrying){Notice("Применяй предмет той же рукой");return;}
+            Choose(aim,pad.Hand);
+            latched=true;readyForTouch=false;
             return;
         }
-        if(inspect || Inflating) return;
+        if(inspect||Inflating||carrying>=0)return;
+        int i=(int)round.Expected;
+        if(i>=3 && i<=5)return;
         int target=-1;
         Transform hand=null;
-        int i=(int)round.Expected;
         float best=i==8?.11f:.135f;
         if(i==2 && !round.Ventilate)
         {
-            if(Vector3.Distance(eye.transform.position,points[2])<.395f) target=i;
+            if(Vector3.Distance(eye.transform.position,points[2])<.395f)target=i;
         }
         else foreach(var h in hands)
         {
-            if(!h || (carrier && carrier!=h)) continue;
+            if(!h || (carrier && carrier!=h))continue;
             float d=Vector3.Distance(h.position,points[i]);
-            if(d<best){ target=i; hand=h; best=d; }
+            if(d<best){target=i;hand=h;best=d;}
         }
-        if(target<0) { readyForTouch=true; latched=false; contact=-1; dwell=0; return; }
-        if(!readyForTouch)
-        {
-            panel.text=panel.text+"\n"+(i==2?"Отодвинь голову и приблизь снова":"Отведи руку и коснись снова");
-            return;
-        }
-        if(contact!=target) {contact=target; dwell=0; latched=false;}
-        if(latched) return;
+        if(target<0){readyForTouch=true;latched=false;contact=-1;dwell=0;return;}
+        if(!readyForTouch)return;
+        if(contact!=target){contact=target;dwell=0;latched=false;}
+        if(latched)return;
         dwell+=Time.deltaTime;
         if(dwell>(target==8?.05f:.36f))
         {
             Choose(target,hand);
-            latched=true;
-            readyForTouch=false;
+            latched=true;readyForTouch=false;
         }
     }
     Transform[] hands;
@@ -671,6 +1031,7 @@ public class FirstAidLab : MonoBehaviour
     }
     void Tile(float x,float y,float w,float h,string hex)
     {
+        if(xr){world.Block(x,y,w,h,hex);return;}
         GUI.color=Ink(hex);
         GUI.DrawTexture(new Rect(x,y,w,h),Texture2D.whiteTexture);
         GUI.color=Color.white;
@@ -678,6 +1039,7 @@ public class FirstAidLab : MonoBehaviour
     GUIStyle style;
     void Label(float x,float y,float w,float h,string text,int size,string color=white, bool center=false)
     {
+        if(xr){world.Text(x,y,w,h,text,size,color,center);return;}
         style.fontSize=size;
         style.normal.textColor=Ink(color);
         style.alignment=center?TextAnchor.MiddleCenter:TextAnchor.MiddleLeft;
@@ -685,13 +1047,13 @@ public class FirstAidLab : MonoBehaviour
     }
     void OnGUI()
     {
-        if(round==null || Event.current.type!=EventType.Repaint) return;
+        if(xr || round==null || Event.current.type!=EventType.Repaint) return;
         if(style==null) style=new GUIStyle(GUI.skin.label){fontStyle=FontStyle.Bold};
         float u=Scale;
         Matrix4x4 old=GUI.matrix;
         float ox=(Screen.width-1280*u)/2, oy=Screen.height-720*u;
         GUI.matrix=Matrix4x4.TRS(new Vector3(ox,oy,0),Quaternion.identity,Vector3.one*u);
-        if(menu || guide)
+        if(menu || guide || settings)
         {
             GUI.matrix=Matrix4x4.TRS(new Vector3(ox,oy*.5f,0),Quaternion.identity,Vector3.one*u);
             DrawMenu();
@@ -705,21 +1067,14 @@ public class FirstAidLab : MonoBehaviour
             Tile(280,y,720,62,navy);
             bool blink=!round.Ventilate && !Inflating && Mathf.Repeat((clock-cycleStart)*110f/60f,1)<.27f;
             Tile(290,y+9,13,44,blink?mint:blue);
-            Label(316,y+3,695,29,round.Progress+"    /    "+(round.Ventilate?"F10   Вдох":"F9   Нажатие"),18,white,true);
+            Label(316,y+3,695,29,round.Progress+"    /    "+(round.Ventilate?prefs.KeyName(2)+"   Вдох":prefs.KeyName(1)+"   Нажатие"),18,white,true);
             string rate=round.Rate==0?"Цель 100–120/мин":round.Rate+" / мин   •   "+(round.Rate<100?"Быстрее":round.Rate>120?"Медленнее":"В темпе");
             string beat=round.Ventilate?"Пауза  "+PauseTime.ToString("0.0")+" / 10 с":"Пульсация 110/мин    •    "+rate;
             Label(316,y+31,695,27,Inflating?"Вдох…":beat,17,round.Ventilate && PauseTime>10?"FFAC94":mint,true);
         }
-        if(xr)
-        {
-            Tile(737,top+15,522,35,navy);
-            Label(737,top+15,522,35,"M   Меню     F4   Гайд     F6   Подсказки везде   "+(assist?"ВКЛ":"ВЫКЛ"),16,mint,true);
-            GUI.matrix=old;
-            return;
-        }
         Tile(40,top+22,1200,95,navy);
         Tile(40,top+22,6,95,mint);
-        Label(66,top+31,430,28,"M   Меню     F4   Гайд     F6   Подсказки",16,mint);
+        Label(66,top+31,430,28,"M Меню   F4 Гайд   F6 Помощь   F7 Настройки",16,mint);
         Label(66,top+55,430,48,TrainingRound.Names[round.Scenario],30);
         Label(530,top+34,385,29,"ЭТАПЫ    "+round.Step+" / 4",17,grey);
         Label(530,top+60,385,42,Status,24);
@@ -748,6 +1103,7 @@ public class FirstAidLab : MonoBehaviour
             for(int i=0;i<Mathf.Min(6,round.Errors.Count);i++)
                 Label(320,300+i*31,640,30,round.Errors[i],18,white,true);
             if(round.Errors.Count>6) Label(320,485,640,32,"Показаны первые 6 из "+round.Errors.Count,16,grey,true);
+            if(DemoResult)Label(320,506,640,25,DemoLabel,16,mint,true);
             Tile(410,532,460,58,mint);
             Label(410,532,460,58,round.Scenario==2?"К первому сценарию":"Следующий сценарий",21,navy,true);
         }
@@ -759,5 +1115,5 @@ public class FirstAidLab : MonoBehaviour
         }
         GUI.matrix=old;
     }
-    void OnDestroy() { foreach(var mesh in shaped) if(mesh) Destroy(mesh); foreach(var m in palette.Values) if(m) Destroy(m); }
+    void OnDestroy() { if(pads!=null)foreach(var p in pads)p?.Dispose(); sounds?.Dispose(); if(prefs!=null && Application.isEditor && QualitySettings.GetQualityLevel()!=previousQuality) QualitySettings.SetQualityLevel(previousQuality,true); foreach(var mesh in shaped) if(mesh) Destroy(mesh); foreach(var m in palette.Values) if(m) Destroy(m); }
 }

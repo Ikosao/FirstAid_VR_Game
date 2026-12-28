@@ -61,6 +61,13 @@ public sealed class TrainingRound
     }
     public string Rhythm => "В темпе 100–120/мин: "+InRange+" из "+Intervals;
     public string Progress => "Цикл "+(Completed+1)+"/2   •   "+(Ventilate?"Вдохи "+Breaths+"/2":"Нажатия "+Presses+"/30");
+    public void ReturnTool()
+    {
+        if(!Holding || Done)return;
+        Holding=false;
+        LastError=false;
+        Message="Предмет на лотке";
+    }
     public void Act(Target t,float now)
     {
         if(Done || now-LastBreath<1f) return;
