@@ -11,6 +11,7 @@ public sealed class AidController : System.IDisposable
     public bool Held { get; private set; }
     public bool Pause { get; private set; }
     public bool Help { get; private set; }
+    public bool TriggerHeld => pressed;
     bool pressed,primaryDown,secondaryDown;
     readonly string prefix;
     InputAction Control(params string[] names)
